@@ -1,5 +1,11 @@
 "use strict";
 
+const {
+    CORE_CONTROLLER_BUDGET_MS,
+    CORE_CONTROLLER_PROBE_MS,
+    STARTUP_RECOVERY_BUDGET_MS
+} = require("../../core/network/startup-service-readiness");
+
 function createClashCoreRuntime({
     childProcess,
     fs,
@@ -7,7 +13,8 @@ function createClashCoreRuntime({
     serviceApi,
     getSensitiveValues = () => [],
     logger = console,
-    sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+    sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+    now = Date.now
 }) {
     function killProcess(processHandle, platform = process.platform) {
         const pid = processHandle && processHandle.pid;
@@ -56,7 +63,10 @@ function createClashCoreRuntime({
         startupErrorMessage,
         onLogFile,
         onCoreReady,
-        onServiceFallback
+        onServiceFallback,
+        allowLocalFallback = true,
+        coreReadyBudgetMs,
+        readyBudgetMs
     }) {
         logger.info("restarting clash core...");
         const logPath = path.join(clashPath, "logs", createLogName());
@@ -64,6 +74,16 @@ function createClashCoreRuntime({
 
         if (lightweightMode && (await getStatus(clashApi)).connected) {
             return { processHandle: null, skipped: true };
+        }
+
+        async function waitForController(deadline) {
+            while (now() < deadline) {
+                if ((await getStatus(clashApi, 150)).connected) return true;
+                const pause = Math.min(CORE_CONTROLLER_PROBE_MS, deadline - now());
+                if (!(pause > 0)) break;
+                await sleep(pause);
+            }
+            return false;
         }
 
         if (!isLocalMode) {
@@ -82,23 +102,35 @@ function createClashCoreRuntime({
                 // API before falling back and starting a duplicate local core.
                 startRequestFailed = true;
             }
-            if (startRequestFailed || response.status === 200) {
+            if (response && (response.status === 401 || response.status === 403)) {
+                return { processHandle: null, fallback: false, failure: "auth-failed", serviceMode: false };
+            }
+            const accepted = startRequestFailed || response?.status === 200;
+            if (accepted) {
                 if (response && response.data) onLogFile(response.data);
+                const requested = Number.isFinite(coreReadyBudgetMs) ? coreReadyBudgetMs : readyBudgetMs;
+                const budget = Math.min(STARTUP_RECOVERY_BUDGET_MS, Math.max(0, Number.isFinite(requested) ? requested : CORE_CONTROLLER_BUDGET_MS));
                 // A helper can acknowledge /start even when the selected core
                 // reads the wrong home or exits immediately. Require its API to
                 // become reachable before reporting Service Mode as successful.
-                for (let attempt = 0; attempt < 15; attempt += 1) {
-                    if ((await getStatus(clashApi, 150)).connected) {
-                        await onCoreReady();
-                        return { processHandle: null, serviceMode: true };
-                    }
-                    if (attempt < 14) await sleep(100);
+                if (await waitForController(now() + budget)) {
+                    await onCoreReady();
+                    return { processHandle: null, serviceMode: true };
                 }
+            }
+            if (allowLocalFallback === false) {
+                // TUN needs the privileged helper. A second local core can accept
+                // the profile without creating a tunnel, so stop and report instead.
+                await serviceApi.stop().catch(() => {});
+                return {
+                    processHandle: null, fallback: false, serviceMode: false,
+                    failure: accepted ? "core-not-ready" : "helper-refused"
+                };
             }
             logger.info("fail to spawn in service mode, fallback to local mode");
             await serviceApi.stop().catch(() => {});
             await onServiceFallback();
-            return { processHandle: null, fallback: true };
+            return { processHandle: null, fallback: true, failure: "local-fallback", serviceMode: false };
         }
 
         // Always pass the data directory. In Service Mode the process runs as a

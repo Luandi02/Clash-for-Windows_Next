@@ -312,6 +312,18 @@ async function run() {
     assert.equal(pingAttempts, 3);
     assert.deepEqual(statusPingTimeouts, [400, 400, 400]);
 
+    let authPings = 0;
+    const authService = createManager({
+        platform: "win32", arch: "x64",
+        fs: fakeFileSystem([installedWindowsScript, installedWindowsManifest, installedWindowsLauncher]),
+        path: path.win32, sudoExec: elevatedRecorder([]),
+        serviceApi: { ping: () => { authPings += 1; return Promise.reject(new Error("Service credentials are unavailable")); } },
+        getFilesPath: () => "C:\\files", getClashPath: () => "C:\\clash", hashFile: () => "same",
+        sleep: () => Promise.resolve(), programFiles: "C:\\Program Files"
+    });
+    assert.equal(await authService.statusService(), SERVICE_STATUS.AuthFailed);
+    assert.equal(authPings, 1);
+
     const rendererSource = readRendererCompositionSource(root);
     assert.doesNotMatch(rendererSource, /features\/service-mode\/service-mode-manager/);
     assert.match(rendererSource, /core\/native\/service-mode-client/);

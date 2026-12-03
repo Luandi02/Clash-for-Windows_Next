@@ -10,6 +10,10 @@ const { createClashCoreRuntime } = require(path.join(
     root,
     "app/main/dist/electron/features/clash-core/clash-core-runtime"
 ));
+const { CORE_CONTROLLER_BUDGET_MS, CORE_CONTROLLER_PROBE_MS } = require(path.join(
+    root,
+    "app/main/dist/electron/core/network/startup-service-readiness"
+));
 
 const calls = [];
 const stdoutListeners = new Map();
@@ -51,6 +55,7 @@ const fakeFs = {
         return stream;
     }
 };
+let clock = 0;
 const serviceApi = {
     stop() {
         calls.push(["service-stop"]);
@@ -67,7 +72,8 @@ const runtime = createClashCoreRuntime({
     // This suite exercises Windows paths even when the host runner is Linux.
     path: path.win32,
     serviceApi,
-    sleep: () => Promise.resolve(),
+    sleep: milliseconds => { clock += milliseconds; return Promise.resolve(); },
+    now: () => clock,
     logger: {
         info: message => calls.push(["info", message]),
         error: message => calls.push(["error", message])
@@ -234,9 +240,33 @@ async function run() {
     });
     assert.equal(failedService.fallback, true);
     assert.equal(fallbackCalls.length, 1);
-    assert.equal(fallbackTimeouts.length, 15);
+    assert.equal(fallbackTimeouts.length, CORE_CONTROLLER_BUDGET_MS / CORE_CONTROLLER_PROBE_MS);
     assert.deepEqual([...new Set(fallbackTimeouts)], [150]);
     assert.equal(calls.filter(call => call[0] === "service-stop").length >= 2, true);
+
+    clock = 0;
+    const heldStops = calls.filter(call => call[0] === "service-stop").length;
+    const heldService = await runtime.start({
+        clashPath: "C:\\clash",
+        binaryPath: "clash.exe",
+        coreType: "clash",
+        logLevel: "silent",
+        isLocalMode: false,
+        portableMode: false,
+        devMode: false,
+        lightweightMode: false,
+        allowLocalFallback: false,
+        clashApi: { getConfig: () => Promise.resolve({ status: 503 }) },
+        startupErrorMessage: "failed",
+        onLogFile() {},
+        onCoreReady() {},
+        onServiceFallback() { throw new Error("TUN recovery must not start a second core"); }
+    });
+    assert.equal(heldService.fallback, false);
+    assert.equal(heldService.failure, "core-not-ready");
+    assert.equal(heldService.serviceMode, false);
+    assert.equal(calls.filter(call => call[0] === "service-stop").length, heldStops + 1);
+    assert.equal(calls.filter(call => call[0] === "spawn").length, 2);
 
     const rendererSource = readRendererCompositionSource(root);
     const homePageOptionsSource = fs.readFileSync(path.join(

@@ -18,7 +18,7 @@ const nodes = node => node ? [node, ...(node.children || node.componentOptions?.
 const labels = createTranslator(1);
 const Empty = { render: h => h("span") };
 
-function fixture(t, { tun, mixin }) {
+function fixture(t, { tun, mixin, ...overrides }) {
     const persisted = new Map(), first = buildStore({ home: "virtual", storage: persisted });
     first.store.commit("CHANGE_IS_TUN_ENABLE", { isTun: tun });
     first.store.commit("CHANGE_IS_MIXIN_ENABLE", { isMixin: mixin });
@@ -47,7 +47,8 @@ function fixture(t, { tun, mixin }) {
             if (channel === "app" && operation === "getPath") return name === "home" ? "virtual" : path.join("virtual", "cfw");
             if (channel === "app" && operation === "getRuntimeInfo") return { portableDataExists: false, release: "10" };
             return channel === "app" && operation === "isPackaged";
-        } } } });
+        } } },
+        ...overrides });
     const home = new Vue({ store, data: page.data, computed: { ...page.computed,
         settings: () => store.state.app.settings, clashApi: () => api },
         watch: { clashStatus: page.watch.clashStatus }, methods: { ...page.methods,
@@ -153,6 +154,62 @@ test("the full startup hook keeps General visible through a slow saved proxy res
     assert.equal(h.writes, 1);
     assert.equal(h.view.coreErrorVisible, false);
     assert.deepEqual(h.store.state.app.errors, []);
+});
+
+test("login startup waits for a slow Service Mode helper and applies saved TUN on that single core", async t => {
+    let clock = 0, polls = 0;
+    const starts = [];
+    const h = fixture(t, {
+        tun: true, mixin: false,
+        now: () => clock,
+        sleep: async milliseconds => { clock += milliseconds; },
+        serviceStatus: async () => ++polls < 3 ? "Unknown" : "Active",
+        serviceActiveStatus: "Active",
+        createClashCoreRuntime: () => ({
+            start: async options => { starts.push(options); return { serviceMode: true }; },
+            stop: async () => {},
+            async getStatus() { return { connected: true, mixedPort: 7890 }; }
+        })
+    });
+    t.mock.method(global, "setTimeout", () => ({}));
+    t.mock.method(global, "setInterval", () => ({}));
+    h.release();
+    await h.page.beforeMount.call(h.home);
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0].isLocalMode, false);
+    assert.equal(starts[0].allowLocalFallback, false);
+    assert.equal(starts[0].coreType, "mihomo");
+    assert.equal(h.writes, 1);
+    assert.equal(h.home.isTunEnable, true);
+    assert.equal(h.home.startupBlocked, false);
+    assert.equal(h.home.proxyBusy, false);
+});
+
+test("a helper that stays unavailable keeps TUN and becomes operable without starting a core", async t => {
+    let clock = 0;
+    const starts = [];
+    const h = fixture(t, {
+        tun: true, mixin: false,
+        now: () => clock,
+        sleep: async milliseconds => { clock += milliseconds; },
+        serviceStatus: async () => "UpdateRequired",
+        serviceActiveStatus: "Active",
+        createClashCoreRuntime: () => ({
+            start: async options => { starts.push(options); return {}; },
+            stop: async () => {},
+            async getStatus() { return { connected: false, mixedPort: -1 }; }
+        })
+    });
+    t.mock.method(global, "setTimeout", () => ({}));
+    t.mock.method(global, "setInterval", () => ({}));
+    await h.page.beforeMount.call(h.home);
+    await Vue.nextTick();
+    assert.deepEqual(starts, []);
+    assert.equal(h.writes, 0);
+    assert.equal(h.home.isTunEnable, true);
+    assert.equal(h.home.proxyBusy, false);
+    assert.equal(h.view.tunLoading, false);
+    assert.ok(h.store.state.app.errors.includes(labels.startupServiceUpdate()));
 });
 
 test("the full startup hook releases switch progress and exposes an actual readiness timeout", async t => {

@@ -1,6 +1,9 @@
 "use strict";
 
-const SERVICE_STATUS = Object.freeze({ Active: "Active", Inactive: "Inactive", NonExistent: "NonExistent", Unknown: "Unknown" });
+const SERVICE_STATUS = Object.freeze({
+    Active: "Active", Inactive: "Inactive", NonExistent: "NonExistent", Unknown: "Unknown",
+    AuthFailed: "AuthFailed", UpdateRequired: "UpdateRequired"
+});
 
 function createServiceModeClient({ service }) {
     return Object.freeze({

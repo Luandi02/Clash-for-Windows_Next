@@ -2,7 +2,7 @@
 
 const { createSystemProxyRuntime } = require("../../features/network/system-proxy-runtime");
 const { getRendererTrayIcon } = require("../../features/tray/renderer-tray-icon");
-const { createAutoLaunch } = require("../../features/application/set-auto-launch");
+const { createAutoLaunch, createAutoLaunchQuery } = require("../../features/application/set-auto-launch");
 const { removeEmoji } = require("../../core/text/remove-emoji");
 const { prepareDisconnectCleanup } = require("../../features/connections/disconnect-cleanup");
 
@@ -16,6 +16,7 @@ function createRendererCapabilities(deps) {
             const publish = enabled => store.commit("CHANGE_STATUS", { status: enabled ? status.SYSTEM_PROXY : status.DEFAULT });
             Vue.prototype.$removeEmoji = removeEmoji;
             Vue.prototype.$setAutoLaunch = createAutoLaunch(deps);
+            Vue.prototype.$getAutoLaunch = createAutoLaunchQuery(deps);
             let proxyQueue = Promise.resolve();
             Vue.prototype.$setSystemProxy = enabled => {
                 const apply = async () => {

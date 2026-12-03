@@ -49,6 +49,7 @@ test("i18n preserves migrated catalogs apart from reviewed additions and copy up
         "advertisementsDisabled", "advertisementRisk", "noAdvertisements", "advertisementsFailed", "shortcutUnavailable",
         "updateCheckFailed",
         "saveAndRestart", "profileDirectoryConfirm", "profileDirectoryBusy", "profileDirectoryFailed", "profileDirectoryRecoveryFailed", "settingsResetRestart",
+        "startupServiceUnresponsive", "startupServiceAuth", "startupServiceUpdate", "startupCoreNotReady", "startupProfileRejected", "autoLaunchMismatch",
         "mixedPortChangeFailed", "mixedPortSaveFailed", "mixedPortRollbackFailed",
         "autoRedirectConfirm", "autoRedirectConfirmationPending", "autoRedirectRequiresRoute",
         "dhcpIdentityReselect",

@@ -1,6 +1,7 @@
 "use strict";
 
 const { resolveCoreBinaryPath } = require("../../core/clash-core/core-selection");
+const { STARTUP_RECOVERY_BUDGET_MS } = require("../../core/network/startup-service-readiness");
 
 function registerCoreLifecycleIpc({ ipcMain, app, getMainWindow, runtime, clashApi, fs, path, filesPath, platform, arch }) {
     let processHandle = null;
@@ -48,6 +49,13 @@ function registerCoreLifecycleIpc({ ipcMain, app, getMainWindow, runtime, clashA
                 await runtime.stop({ processHandle, lightweightMode: true, platform });
                 processHandle = null;
             }
+            let readyBudgetMs = 30000;
+            if (request.readyBudgetMs !== undefined) {
+                if (typeof request.readyBudgetMs !== "number" || !Number.isFinite(request.readyBudgetMs) || request.readyBudgetMs < 0) {
+                    throw new Error("Invalid core ready budget");
+                }
+                readyBudgetMs = Math.min(STARTUP_RECOVERY_BUDGET_MS, request.readyBudgetMs);
+            }
             const result = await runtime.start({
                 clashPath,
                 binaryPath: resolveCoreBinaryPath({ path, filesPath, platform, arch, coreType: request.coreType }),
@@ -55,6 +63,8 @@ function registerCoreLifecycleIpc({ ipcMain, app, getMainWindow, runtime, clashA
                 logLevel,
                 isLocalMode: request.isLocalMode === true,
                 lightweightMode: request.lightweightMode === true,
+                allowLocalFallback: request.allowLocalFallback !== false,
+                coreReadyBudgetMs: readyBudgetMs,
                 devMode: false,
                 clashApi,
                 startupErrorMessage: "Packaged core failed to start",

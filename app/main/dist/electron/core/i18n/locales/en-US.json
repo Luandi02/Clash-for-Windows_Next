@@ -738,5 +738,11 @@
   "profileDirectoryBusy": "A profile operation is still running. Wait for it to finish, then try again.",
   "profileDirectoryFailed": "The profile directory could not be saved or the application could not restart. The previous settings have been kept.",
   "profileDirectoryRecoveryFailed": "The previous settings could not be restored. Exit the application and check cfw-settings.yaml before starting it again.",
-  "settingsResetRestart": "The application will restart to apply the default settings and profile directory. Existing profile files will stay in their current directory."
+  "settingsResetRestart": "The application will restart to apply the default settings and profile directory. Existing profile files will stay in their current directory.",
+  "startupServiceUnresponsive": "Service Mode is installed but did not respond within 45 seconds. TUN was left unchanged. Restart the core from General after the helper is running.",
+  "startupServiceAuth": "Service Mode rejected the saved authentication. TUN was left unchanged. Reinstall Service Mode from General, then restart the core.",
+  "startupServiceUpdate": "The Service Mode helper must be updated before TUN can start. TUN was left unchanged. Update Service Mode from General, then restart the core.",
+  "startupCoreNotReady": "The selected core did not open its controller before the startup deadline. TUN was left unchanged. Restart the core from General once Service Mode is running.",
+  "startupProfileRejected": "The startup profile was not accepted. TUN was left unchanged. Apply the profile again from General.",
+  "autoLaunchMismatch": "Windows did not apply the startup setting. The switch shows the current Windows state."
 }

@@ -9,13 +9,16 @@ function createCoreLifecycleClient({ ipcRenderer }) {
     return Object.freeze({
         async start(options) {
             callbacks = options;
-            const result = await ipcRenderer.invoke("core-lifecycle", "start", {
+            const request = {
                 clashPath: options.clashPath,
                 coreType: options.coreType,
                 logLevel: options.logLevel,
                 isLocalMode: options.isLocalMode,
-                lightweightMode: options.lightweightMode
-            });
+                lightweightMode: options.lightweightMode,
+                allowLocalFallback: options.allowLocalFallback !== false
+            };
+            if (Number.isFinite(options.readyBudgetMs)) request.readyBudgetMs = options.readyBudgetMs;
+            const result = await ipcRenderer.invoke("core-lifecycle", "start", request);
             if (result.fallback) await options.onServiceFallback();
             return result;
         },

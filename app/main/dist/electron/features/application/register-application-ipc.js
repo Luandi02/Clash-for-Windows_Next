@@ -1,9 +1,9 @@
 "use strict";
 
-const { createLoginItemRuntime } = require("./set-auto-launch");
+const { createLoginItemController } = require("./login-item-controller");
 
-function registerApplicationIpc({ ipcMain, app, getMainWindow, fs, path, os, platform = process.platform }) {
-    const setLoginItems = createLoginItemRuntime({ app, fs, path, platform });
+function registerApplicationIpc({ ipcMain, app, getMainWindow, fs, path, os, platform = process.platform, registry }) {
+    const loginItems = createLoginItemController({ app, fs, path, platform, registry });
     function authorize(event) {
         const window = getMainWindow();
         if (!window || event?.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Invalid application IPC sender");
@@ -24,9 +24,11 @@ function registerApplicationIpc({ ipcMain, app, getMainWindow, fs, path, os, pla
                 return app.getName();
             case "getVersion":
                 return app.getVersion();
+            case "getLoginItemSettings":
+                return loginItems.get();
             case "setLoginItemSettings":
                 if (typeof args[0]?.openAtLogin !== "boolean") throw new Error("Invalid login setting");
-                return setLoginItems(args[0].openAtLogin);
+                return loginItems.set(args[0].openAtLogin);
             case "relaunch":
                 return app.relaunch();
             case "exit": {

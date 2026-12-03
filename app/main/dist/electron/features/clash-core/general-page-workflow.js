@@ -42,7 +42,7 @@ function createGeneralPageWorkflow({
         geoipUpdateTime: "",
         geoipUpdating: false,
         systemProxyLoading: true,
-        autoLaunch: cache.get(keys.AUTO_LAUNCH) || false,
+        autoLaunch: false,
         autoLaunchLoading: true,
         autoLaunchPending: false,
         protableMode: false,
@@ -325,8 +325,18 @@ function createGeneralPageWorkflow({
                 this.autoLaunch = next;
                 cache.put(keys.AUTO_LAUNCH, next);
                 return true;
-            } catch (_error) {
-                await utilities.showMessageBox({ type: "error", message: getLanguage().failed() });
+            } catch (error) {
+                if (typeof this.$getAutoLaunch === "function") {
+                    try {
+                        const actual = await this.$getAutoLaunch();
+                        if (actual && typeof actual.willLaunch === "boolean") {
+                            this.autoLaunch = actual.willLaunch;
+                            cache.put(keys.AUTO_LAUNCH, this.autoLaunch);
+                        }
+                    } catch (_readError) { /* Keep the last displayed switch when Windows cannot be read. */ }
+                }
+                const message = error?.message === "Login item was not applied" ? getLanguage().autoLaunchMismatch() : getLanguage().failed();
+                await utilities.showMessageBox({ type: "error", message });
                 return false;
             } finally { this.autoLaunchLoading = false; this.autoLaunchPending = false; }
         },
@@ -562,7 +572,26 @@ function createGeneralPageWorkflow({
                 if (started) this.$alert({ content: labels.downloadDbErrGeoIP() });
             } finally { this.geoipUpdating = false; }
         },
-        setupSwitches() { if (!this.autoLaunchPending) this.autoLaunchLoading = false; this.systemProxyLoading = false; },
+        async setupSwitches() {
+            this.systemProxyLoading = false;
+            if (this.autoLaunchPending) return;
+            if (typeof this.$getAutoLaunch !== "function") {
+                this.autoLaunchLoading = false;
+                return;
+            }
+            const request = this.autoLaunchRequest = (this.autoLaunchRequest || 0) + 1;
+            this.autoLaunchLoading = true;
+            try {
+                const actual = await this.$getAutoLaunch();
+                if (request !== this.autoLaunchRequest || this.autoLaunchPending) return;
+                // Reflect Windows. Do not write the login item from a cached true.
+                this.autoLaunch = actual?.willLaunch === true;
+                cache.put(keys.AUTO_LAUNCH, this.autoLaunch);
+            } catch (_error) { /* A failed read must not promote the cache to success. */ }
+            finally {
+                if (request === this.autoLaunchRequest && !this.autoLaunchPending) this.autoLaunchLoading = false;
+            }
+        },
         async setupComponent() {
             this.refreshTapStatus();
             // Saved configuration is available before the controller finishes

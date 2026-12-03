@@ -17,6 +17,12 @@ const {
     confirmMixedPortConflict,
     recoverWithRandomPort
 } = require("../../core/network/mixed-port-recovery");
+const {
+    STARTUP_RECOVERY_BUDGET_MS,
+    CORE_CONTROLLER_BUDGET_MS,
+    resolveStartupMode,
+    startupFailureKey
+} = require("../../core/network/startup-service-readiness");
 
 function createMacDnsHelpers({ runMacCommand, net }) {
     return {
@@ -36,7 +42,7 @@ function createHomePageOptions(dependencies) {
     const {
         Vuex, lodash, components, cache, keys, connectionStatus, proxyStatus,
         runtimeProcess, electron, path, fs, moment, scheduler, logger, os, httpClient,
-        yaml, sudoPrompt, validatePort, notify, showMessageBox, updateYaml, hash, sleep,
+        yaml, sudoPrompt, validatePort, notify, showMessageBox, updateYaml, hash, sleep, now = Date.now,
         shouldReplaceWintun, detectInterface, store, defaultPac, getPort, startPacServer,
         downloadProfile, net, runMacCommand, uuid, firewallRuleExists, getWlanInterfaces,
         mousetrap, cron, serviceStatus, serviceActiveStatus, runtimeState,
@@ -687,7 +693,7 @@ function createHomePageOptions(dependencies) {
                 }
                 return task;
             },
-            async applyStartupProfile() {
+            async applyStartupProfile({ publish = true } = {}) {
                 const state = startupState(this);
                 let result, revision;
                 do {
@@ -695,7 +701,19 @@ function createHomePageOptions(dependencies) {
                     revision = state.revision;
                     result = await this.refreshProfile({ initializing: true });
                 } while (state.revision !== revision);
-                state.finish(result);
+                if (publish) state.finish(result);
+                return result;
+            },
+            async applyAcceptedStartupProfile(deadline) {
+                let result;
+                for (;;) {
+                    result = await this.applyStartupProfile({ publish: false });
+                    if (result?.success || result?.superseded || now() >= deadline) break;
+                    const pause = Math.min(500, deadline - now());
+                    if (!(pause > 0)) break;
+                    await sleep(pause);
+                }
+                startupState(this).finish(result);
                 return result;
             },
             async finishStartup() {
@@ -728,20 +746,34 @@ function createHomePageOptions(dependencies) {
                 });
                 this.clash = null;
             },
-            async handlerRestartClash({ initializing = false } = {}) {
+            async handlerRestartClash({ initializing = false, deadline } = {}) {
                 const ownsStartup = initializing && this.isInitializing;
                 if (this.serviceOperation || this.isCoreRestarting || this.profileApplyCount || this.isResolvingMixedPortConflict
                     || (this.proxyOperation && this.proxyOperation !== "core") || ((this.isLaunching || this.isInitializing) && !ownsStartup)) return false;
                 this.coreRunRevision = (this.coreRunRevision || 0) + 1;
                 this.isCoreRestarting = true;
                 this.setIsLaunching({ isLaunching: true });
+                this.startupBlocked = false;
+                const budgetDeadline = typeof deadline === "number" ? deadline : now() + STARTUP_RECOVERY_BUDGET_MS;
                 try {
                     await this.killClashCore().catch(() => {});
                     this.setClashStatus({ status: connectionStatus.DISCONNECTED });
                     this.shwoError = false;
-                    await this.spawnClash();
+                    const decision = await resolveStartupMode({
+                        statusService: serviceStatus, activeStatus: serviceActiveStatus, tunRequested: this.isTunEnable === true,
+                        sleep, now, deadline: budgetDeadline
+                    });
+                    if (decision.mode === "blocked") {
+                        this.startupBlocked = true;
+                        this.appendError?.({ error: getLanguage()[startupFailureKey(decision.stage)]() });
+                        this.setIsLaunching({ isLaunching: false });
+                        return false;
+                    }
+                    this.setIsLocalMode?.({ isLocal: decision.mode !== "service" });
+                    logger.info(`Core startup selected ${this.settings?.proxyCore || "mihomo"} (${decision.mode}, ${decision.stage})`);
+                    await this.spawnClash({ deadline: budgetDeadline });
                     if (!ownsStartup) {
-                        if (!await this.waitForCoreReady()) throw new Error("Core startup timed out");
+                        if (!await this.waitForCoreReady(budgetDeadline)) throw new Error("Core startup timed out");
                         this.setClashStatus({ status: connectionStatus.CONNECTED });
                     }
                     return true;
@@ -752,8 +784,9 @@ function createHomePageOptions(dependencies) {
                     this.isCoreRestarting = false;
                 }
             },
-            async spawnClash() {
+            async spawnClash({ deadline } = {}) {
                 const revision = this.coreRunRevision, port = this.controllerPort;
+                const readyBudgetMs = typeof deadline === "number" ? Math.max(0, deadline - now()) : undefined;
                 const result = await this.createClashCoreRuntime().start({
                     clashPath: this.clashPath,
                     binaryPath: this.clashBinaryPath,
@@ -764,6 +797,8 @@ function createHomePageOptions(dependencies) {
                     devMode: this.devMode,
                     lightweightMode: cache.get(keys.IS_LIGHTWEIGHT_MODE_CLOSE) || false,
                     clashApi: this.clashApi,
+                    allowLocalFallback: this.isTunEnable !== true,
+                    readyBudgetMs,
                     startupErrorMessage: getLanguage().clashCoreFailedStartup(),
                     onLogFile: logPath => this.setLogFilePath({ path: logPath }),
                     onCoreReady: async () => {
@@ -772,9 +807,10 @@ function createHomePageOptions(dependencies) {
                     },
                     onServiceFallback: async () => {
                         this.setIsLocalMode({ isLocal: true });
-                        await this.spawnClash();
+                        await this.spawnClash({ deadline });
                     }
                 });
+                if (result?.failure) logger.info(`Core startup stopped at ${result.failure}`);
                 if (result.processHandle) {
                     this.clash = result.processHandle;
                     cache.put(keys.LAST_CLASH_PID, result.processHandle.pid);
@@ -798,11 +834,13 @@ function createHomePageOptions(dependencies) {
                 this.clashMixedPort = result.mixedPort;
                 return result.connected ? connectionStatus.CONNECTED : connectionStatus.DISCONNECTED;
             },
-            async waitForCoreReady() {
-                const deadline = Date.now() + 30000;
-                while (Date.now() < deadline && !this._isDestroyed) {
+            async waitForCoreReady(deadline) {
+                const limit = typeof deadline === "number" ? deadline : now() + CORE_CONTROLLER_BUDGET_MS;
+                while (!this._isDestroyed) {
                     if (await this.getClashStatus() === connectionStatus.CONNECTED) return true;
-                    await sleep(100);
+                    const pause = Math.min(100, limit - now());
+                    if (!(pause > 0)) return false;
+                    await sleep(pause);
                 }
                 return false;
             },
@@ -1086,16 +1124,16 @@ function createHomePageOptions(dependencies) {
             if (!this.devMode && !lightweightMode) {
                 try { await this.createConfigurationRuntime().randomizePorts(lightweightMode); } catch (_error) {}
             }
-            const status = await serviceStatus();
-            this.setIsLocalMode({ isLocal: status !== serviceActiveStatus });
-
             const pollCoreStatus = createCoreStatusPoller(this, connectionStatus);
             pollCoreStatus();
             Array.from({ length: 5 }).forEach((_unused, index) => setTimeout(pollCoreStatus, 500 + 500 * index));
             setInterval(pollCoreStatus, 3000);
             await this.$nextTick(); // Publish the final controller before its core starts.
-            await this.handlerRestartClash({ initializing: true });
-            if (!await this.waitForCoreReady()) {
+            const startupDeadline = now() + STARTUP_RECOVERY_BUDGET_MS;
+            await this.handlerRestartClash({ initializing: true, deadline: startupDeadline });
+            if (this.startupBlocked) return;
+            if (!await this.waitForCoreReady(startupDeadline)) {
+                this.appendError({ error: getLanguage().startupCoreNotReady() });
                 this.appendError({ error: getLanguage().clashCoreFailedStartup() });
                 return;
             }
@@ -1114,7 +1152,11 @@ function createHomePageOptions(dependencies) {
             }
             await this.detectInterfaceName();
             await this.setSSIDOptions();
-            await this.applyStartupProfile();
+            const startupProfile = await this.applyAcceptedStartupProfile(startupDeadline);
+            if (!startupProfile?.success) {
+                this.appendError({ error: startupProfile?.message || getLanguage().startupProfileRejected() });
+                return;
+            }
             await this.finishStartup();
             this.spawnUserDefindExes();
             if (this.settings.checkForUpdates) this.checkForUpdate().catch(console.error);

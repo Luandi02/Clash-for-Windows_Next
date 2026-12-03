@@ -738,5 +738,11 @@
   "profileDirectoryBusy": "仍有配置操作正在进行，请等待完成后重试。",
   "profileDirectoryFailed": "无法保存配置目录或重启应用，已保留原设置。",
   "profileDirectoryRecoveryFailed": "无法恢复原设置。请退出应用并检查 cfw-settings.yaml 后再启动。",
-  "settingsResetRestart": "应用将重启以使用默认设置及配置目录，现有配置文件仍保留在原目录。"
+  "settingsResetRestart": "应用将重启以使用默认设置及配置目录，现有配置文件仍保留在原目录。",
+  "startupServiceUnresponsive": "服务模式已安装，但在 45 秒内没有响应。TUN 偏好保持原样。请在服务助手运行后，从“通用”页重新启动内核。",
+  "startupServiceAuth": "服务模式拒绝了已保存的认证。TUN 偏好保持原样。请在“通用”页重新安装服务模式，然后重新启动内核。",
+  "startupServiceUpdate": "需要先更新服务模式助手才能恢复 TUN。TUN 偏好保持原样。请在“通用”页更新服务模式，然后重新启动内核。",
+  "startupCoreNotReady": "所选内核在启动时限内没有打开控制器。TUN 偏好保持原样。请在服务模式运行后，从“通用”页重新启动内核。",
+  "startupProfileRejected": "启动时的配置未被接受。TUN 偏好保持原样。请在“通用”页再次应用配置。",
+  "autoLaunchMismatch": "Windows 没有应用这项启动设置。开关显示的是 Windows 当前的实际状态。"
 }

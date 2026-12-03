@@ -6,7 +6,8 @@ const path = require("node:path");
 const { createTranslator } = require("../../main/dist/electron/core/i18n/language");
 const { removeEmoji } = require("../../main/dist/electron/core/text/remove-emoji");
 const { getRendererTrayIcon } = require("../../main/dist/electron/features/tray/renderer-tray-icon");
-const { createAutoLaunch, createLoginItemRuntime } = require("../../main/dist/electron/features/application/set-auto-launch");
+const { createAutoLaunch, createAutoLaunchQuery } = require("../../main/dist/electron/features/application/set-auto-launch");
+const { createLoginItemRuntime } = require("../../main/dist/electron/features/application/login-item-controller");
 const { createRendererCapabilities } = require("../../main/dist/electron/entry/renderer/capabilities");
 const { createPlatform } = require("../../main/dist/electron/core/runtime/platform");
 
@@ -89,6 +90,8 @@ test("auto launch client delegates all platforms and the host owns Linux desktop
     for (const platform of ["win32", "darwin", "linux"]) {
         await createAutoLaunch({ ...deps, platform })(false);
         assert.deepEqual(calls.at(-1), ["app", "setLoginItemSettings", { openAtLogin: false }]);
+        await createAutoLaunchQuery({ ...deps, platform })();
+        assert.deepEqual(calls.at(-1), ["app", "getLoginItemSettings"]);
     }
 });
 

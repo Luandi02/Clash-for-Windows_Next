@@ -26,7 +26,7 @@ test("the startup owner can start its core while actions stay blocked until the 
     const calls = [];
     const vm = { ...page.data(), ...page.methods, isLaunching: true,
         setIsLaunching({ isLaunching }) { this.isLaunching = isLaunching; },
-        setClashStatus() {}, killClashCore: async () => calls.push("stop"), spawnClash: async () => calls.push("start") };
+        setClashStatus() {}, setIsLocalMode() {}, killClashCore: async () => calls.push("stop"), spawnClash: async () => calls.push("start") };
     assert.equal(await vm.handlerRestartClash(), false);
     await vm.handlerRestartClash({ initializing: true });
     assert.deepEqual(calls, ["stop", "start"]);
@@ -99,7 +99,7 @@ test("startup checks a zero mixed port after releasing both launch locks", async
 test("a failed ordinary core restart releases launch state so a different core can be tried", async () => {
     const page = homePage();
     const vm = { ...page.data(), ...page.methods, isInitializing: false, isLaunching: false,
-        setIsLaunching({ isLaunching }) { this.isLaunching = isLaunching; }, setClashStatus() {},
+        setIsLaunching({ isLaunching }) { this.isLaunching = isLaunching; }, setClashStatus() {}, setIsLocalMode() {},
         async killClashCore() {}, async spawnClash() {}, async waitForCoreReady() { return false; } };
     assert.equal(await vm.handlerRestartClash(), false);
     assert.equal(page.computed.proxyBusy.call(vm), false);

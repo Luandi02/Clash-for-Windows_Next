@@ -7,8 +7,17 @@ const SERVICE_STATUS = Object.freeze({
     Active: Symbol("Active"),
     Inactive: Symbol("Inactive"),
     NonExistent: Symbol("NonExistent"),
-    Unknown: Symbol("Unknown")
+    Unknown: Symbol("Unknown"),
+    AuthFailed: Symbol("AuthFailed"),
+    UpdateRequired: Symbol("UpdateRequired")
 });
+
+function terminalServiceFailure(error) {
+    if (error?.code === "CFW_SERVICE_UPDATE_REQUIRED") return SERVICE_STATUS.UpdateRequired;
+    if (error?.response?.status === 401 || error?.response?.status === 403) return SERVICE_STATUS.AuthFailed;
+    if (/credentials/i.test(error?.message || "")) return SERVICE_STATUS.AuthFailed;
+    return null;
+}
 
 const DARWIN_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -85,7 +94,9 @@ function createServiceModeManager(dependencies) {
                 const response = await serviceApi.ping(400);
                 if (response.status === 200) return SERVICE_STATUS.Active;
                 lastStatus = SERVICE_STATUS.Inactive;
-            } catch (_error) {
+            } catch (error) {
+                const terminal = terminalServiceFailure(error);
+                if (terminal) return terminal;
                 lastStatus = SERVICE_STATUS.Unknown;
             }
             if (attempt + 1 < attempts) await sleep(100);
